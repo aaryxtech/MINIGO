@@ -9,7 +9,6 @@ import fluxSnakeImg from '../assets/images/flux_snake.png';
 import echoTilesImg from '../assets/images/echo_tiles.png';
 import orbBreakerImg from '../assets/images/orb_breaker.png';
 import { Thumb2048Lime, ThumbGridMatch } from './GameThumbnails';
-import { CutLemonThumb } from './CutLemonThumb';
 import { CutLemonGame } from './CutLemonGame';
 import { SettingsView, type AppPreferences } from './SettingsView';
 import { ThemeToggle } from './ThemeToggle';
@@ -26,7 +25,13 @@ interface GameItem {
 }
 
 const ALL_GAMES: GameItem[] = [
-  { id: 'cut-lemon', title: 'Cut the lemon', category: 'Perfect', customThumb: 'cut-lemon', playable: true },
+  {
+    id: 'cut-lemon',
+    title: 'Cut the lemon',
+    category: 'Perfect',
+    image: '/assets/aistudio/WhatsApp_Image_2026-12-24_at_11.56.34_PM_dca6f328.jpeg',
+    playable: true,
+  },
   { id: 'flux-snake', title: 'Flux Snake', category: 'Arcade', image: fluxSnakeImg },
   { id: 'echo-tiles', title: 'Echo Tiles', category: 'Memory', image: echoTilesImg },
   { id: 'orb-breaker', title: 'Orb Breaker', category: 'Action', image: orbBreakerImg },
@@ -278,12 +283,10 @@ export function GamesHub({
                             <img
                               src={game.image}
                               alt={game.title}
-                              className="h-full w-full scale-[1.04] object-cover"
+                              className={`h-full w-full object-cover ${game.id === 'cut-lemon' ? 'scale-100' : 'scale-[1.04]'}`}
                               draggable={false}
                               referrerPolicy="no-referrer"
                             />
-                          ) : game.customThumb === 'cut-lemon' ? (
-                            <CutLemonThumb />
                           ) : game.customThumb === '2048' ? (
                             <Thumb2048Lime />
                           ) : (
