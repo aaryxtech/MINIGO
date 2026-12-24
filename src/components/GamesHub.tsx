@@ -26,7 +26,7 @@ interface GameItem {
 }
 
 const ALL_GAMES: GameItem[] = [
-  { id: 'cut-lemon', title: 'Cut the lemon', category: 'Physics', customThumb: 'cut-lemon', playable: true },
+  { id: 'cut-lemon', title: 'Cut the lemon', category: 'Perfect', customThumb: 'cut-lemon', playable: true },
   { id: 'flux-snake', title: 'Flux Snake', category: 'Arcade', image: fluxSnakeImg },
   { id: 'echo-tiles', title: 'Echo Tiles', category: 'Memory', image: echoTilesImg },
   { id: 'orb-breaker', title: 'Orb Breaker', category: 'Action', image: orbBreakerImg },

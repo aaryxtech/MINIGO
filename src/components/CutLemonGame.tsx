@@ -82,7 +82,7 @@ const GLASS = {
 };
 
 const LEVEL_BEST_KEY = 'cut_the_lemon_best_level_v1';
-const REMAINING_FOR_FULL = 0.04; // Glass cannot reach 100% until <= 4% of fruit remains
+const REMAINING_FOR_FULL = 0.053; // Glass cannot reach 100% until <= 5.3% of fruit remains
 
 // === Geometry helpers (Sutherland-Hodgman polygon slicing) ===
 function makeCirclePolygon(cx: number, cy: number, r: number, segs = 64): Vec2[] {
@@ -703,7 +703,7 @@ export function CutLemonGame({
     const caughtFlies = sim.flies.filter((f) => pointInPolygon({ x: f.x, y: f.y }, cutAway));
     const hasCaughtFly = caughtFlies.length > 0;
 
-    // Check if <= 4% remains — if so (and no fly was caught), fully juice the final sliver too!
+    // Check if <= 5.3% remains — if so (and no fly was caught), fully juice the final sliver too!
     const reachedFull = !hasCaughtFly && remainingRatio <= REMAINING_FOR_FULL;
     const totalJuiceRatio = reachedFull
       ? (cutAwayArea + polygonArea(kept)) / sim.initialArea
