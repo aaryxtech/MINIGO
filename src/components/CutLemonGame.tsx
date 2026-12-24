@@ -12,7 +12,7 @@ interface CutLemonGameProps {
   initialSoundEnabled?: boolean;
 }
 
-type ScreenMode = 'TITLE' | 'PLAYING' | 'WIN' | 'FAIL';
+type ScreenMode = 'TITLE' | 'PLAYING' | 'FLY_FALLING' | 'WIN' | 'FAIL';
 
 interface JuiceDissolve {
   verts: Vec2[];
@@ -42,6 +42,11 @@ interface Fly {
   timer: number; // Counts down to next pause or resume
   wingPhase: number;
   hit: boolean;
+  falling?: boolean;
+  fallVx?: number;
+  fallVy?: number;
+  fallSpin?: number;
+  inGlass?: boolean;
 }
 
 interface SplashParticle {
@@ -77,7 +82,7 @@ const GLASS = {
 };
 
 const LEVEL_BEST_KEY = 'cut_the_lemon_best_level_v1';
-const REMAINING_FOR_FULL = 0.02; // Glass cannot reach 100% until <= 2% of fruit remains
+const REMAINING_FOR_FULL = 0.04; // Glass cannot reach 100% until <= 4% of fruit remains
 
 // === Geometry helpers (Sutherland-Hodgman polygon slicing) ===
 function makeCirclePolygon(cx: number, cy: number, r: number, segs = 64): Vec2[] {
@@ -403,6 +408,7 @@ export function CutLemonGame({
   const [juicePct, setJuicePct] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(initialSoundEnabled);
   const [starsEarned, setStarsEarned] = useState(0);
+  const [failCause, setFailCause] = useState<'hit' | 'fell'>('hit');
 
   const screenRef = useRef<ScreenMode>('TITLE');
   const levelRef = useRef(1);
@@ -413,6 +419,9 @@ export function CutLemonGame({
   const collectedJuiceRef = useRef(0);
   const remainingRatioRef = useRef(1);
   const lemonClearedRef = useRef(false);
+  const contaminatedRef = useRef(false);
+  const glassContaminatedRef = useRef(0);
+  const flyFailTimerRef = useRef(0);
   const dropSoundCooldownRef = useRef(0);
 
   // Offscreen high-detail lemon texture (drawn once!)
@@ -594,8 +603,12 @@ export function CutLemonGame({
       collectedJuiceRef.current = 0;
       remainingRatioRef.current = 1;
       lemonClearedRef.current = false;
+      contaminatedRef.current = false;
+      glassContaminatedRef.current = 0;
+      flyFailTimerRef.current = 0;
       setJuicePct(0);
       setStarsEarned(0);
+      setFailCause('hit');
 
       const sim = simRef.current;
       sim.staticPoly = makeCirclePolygon(LEMON_CX, LEMON_CY, LEMON_R, 64);
@@ -641,15 +654,25 @@ export function CutLemonGame({
     const sliceLen = Math.hypot(b.x - a.x, b.y - a.y);
     if (sliceLen < 45) return;
 
-    // 1. Check if slice line hits any fly!
+    // 1. Check if slice line directly hits any fly!
     const hitFly = sim.flies.find((f) => pointToSegmentDist({ x: f.x, y: f.y }, a, b) < f.r + 7);
     if (hitFly) {
       hitFly.hit = true;
-      sim.shake = 14;
+      hitFly.falling = true;
+      hitFly.fallVx = (378 - hitFly.x) * 0.52;
+      hitFly.fallVy = -110;
+      hitFly.fallSpin = (hitFly.x < 378 ? 1 : -1) * 7.2;
+      hitFly.inGlass = false;
+      sim.shake = 12;
       sim.cutLineFade = { a, b, alpha: 1 };
+      flyFailTimerRef.current = 0;
+      setFailCause('hit');
+      cutsMadeRef.current += 1;
+      setCutsMade(cutsMadeRef.current);
+      soundRef.current?.playSlice();
       soundRef.current?.playBuzzFail();
-      screenRef.current = 'FAIL';
-      setScreen('FAIL');
+      screenRef.current = 'FLY_FALLING';
+      setScreen('FLY_FALLING');
       return;
     }
 
@@ -676,8 +699,12 @@ export function CutLemonGame({
     const cutAwayRatio = cutAwayArea / sim.initialArea;
     const remainingRatio = polygonArea(kept) / sim.initialArea;
 
-    // Check if <= 2% remains — if so, fully juice the final sliver too!
-    const reachedFull = remainingRatio <= REMAINING_FOR_FULL;
+    // 3. Check if any fly is trapped INSIDE the cut-away portion!
+    const caughtFlies = sim.flies.filter((f) => pointInPolygon({ x: f.x, y: f.y }, cutAway));
+    const hasCaughtFly = caughtFlies.length > 0;
+
+    // Check if <= 4% remains — if so (and no fly was caught), fully juice the final sliver too!
+    const reachedFull = !hasCaughtFly && remainingRatio <= REMAINING_FOR_FULL;
     const totalJuiceRatio = reachedFull
       ? (cutAwayArea + polygonArea(kept)) / sim.initialArea
       : cutAwayRatio;
@@ -699,10 +726,17 @@ export function CutLemonGame({
       remainingRatioRef.current = remainingRatio;
       sim.staticPoly = kept;
 
-      // Keep flies safely inside the newly clipped lemon polygon and scaled fairly when tiny
-      const nextFlyR = Math.max(10, Math.min(20, Math.sqrt(remainingRatio) * 40));
+      // Keep un-caught flies safely inside the newly clipped lemon polygon at their original constant size
       for (const f of sim.flies) {
-        f.r = nextFlyR;
+        if (caughtFlies.includes(f)) {
+          f.hit = true;
+          f.falling = true;
+          f.fallVx = (378 - f.x) * 0.56 + (Math.random() - 0.5) * 40;
+          f.fallVy = -60 + Math.random() * 50;
+          f.fallSpin = (f.x < 378 ? 1 : -1) * (6.2 + Math.random() * 2.5);
+          f.inGlass = false;
+          continue;
+        }
         if (!pointInPolygon({ x: f.x, y: f.y }, kept)) {
           let tries = 0;
           while (!pointInPolygon({ x: f.x, y: f.y }, kept) && tries < 8) {
@@ -716,6 +750,14 @@ export function CutLemonGame({
           }
         }
       }
+    }
+
+    if (hasCaughtFly) {
+      flyFailTimerRef.current = 0;
+      setFailCause('fell');
+      soundRef.current?.playBuzzFail();
+      screenRef.current = 'FLY_FALLING';
+      setScreen('FLY_FALLING');
     }
 
     // Spawn juice droplets purely from interior points of the cut-away region (zero solid piece falling!)
@@ -879,11 +921,9 @@ export function CutLemonGame({
     };
 
     const drawFly = (f: Fly, time: number) => {
-      const fScale = f.r / 20;
       ctx.save();
       ctx.translate(f.x, f.y);
       ctx.rotate(f.angle + Math.PI / 2);
-      ctx.scale(fScale, fScale);
 
       // Soft contact shadow directly under fly on lemon
       ctx.fillStyle = 'rgba(130, 88, 6, 0.25)';
@@ -1038,11 +1078,81 @@ export function CutLemonGame({
         if (sim.cutLineFade.alpha <= 0) sim.cutLineFade = null;
       }
 
-      // === 1. Update Flies (exact move 1-2s → stop 0.5s → move behavior!) ===
+      // Smoothly tint glass/juice murky green once a fly splashes into the glass
+      if (contaminatedRef.current) {
+        glassContaminatedRef.current = Math.min(1, glassContaminatedRef.current + dt * 3.8);
+      }
+
+      // === 1. Update Flies (move 1-2s → pause 0.5s; plus falling-into-glass physics on fail!) ===
       const cfg = getLevelConfig(levelRef.current);
-      if (screenRef.current === 'TITLE' || screenRef.current === 'PLAYING') {
-        const polyCentroid = polygonCentroid(sim.staticPoly);
+      if (screenRef.current === 'TITLE' || screenRef.current === 'PLAYING' || screenRef.current === 'FLY_FALLING' || screenRef.current === 'FAIL') {
+        const polyCentroid = sim.staticPoly.length >= 3 ? polygonCentroid(sim.staticPoly) : { x: LEMON_CX, y: LEMON_CY };
+        const liquidSurfaceY = GLASS.botY - 12 - fillRef.current * (GLASS.botY - GLASS.topY - 26);
         for (const f of sim.flies) {
+          if (f.falling) {
+            f.wingPhase += dt * 18;
+            if (!f.inGlass) {
+              f.fallVy = (f.fallVy ?? 0) + 1050 * dt;
+              f.fallVx = (f.fallVx ?? 0) * 0.992;
+              // Guide gently toward the glass mouth so the fly always splashes inside visibly
+              if (f.y < GLASS.topY) {
+                f.fallVx += (378 - f.x) * 3.4 * dt;
+              }
+              f.x += f.fallVx * dt;
+              f.y += f.fallVy * dt;
+              f.angle += (f.fallSpin ?? 6) * dt;
+
+              // Slide off angled red-and-white straws into the glass
+              for (const s of [LEFT_STRAW, RIGHT_STRAW]) {
+                const cp = closestPointOnSegment(f.x, f.y, s.ax, s.ay, s.bx, s.by);
+                const dx = f.x - cp.x;
+                const dy = f.y - cp.y;
+                const dist = Math.hypot(dx, dy);
+                const minDist = f.r + s.halfW * 0.85;
+                if (dist < minDist) {
+                  const nx = dx / (dist || 1);
+                  const ny = dy / (dist || 1);
+                  f.x = cp.x + nx * minDist;
+                  f.y = cp.y + ny * minDist;
+                  f.fallVx = (s === LEFT_STRAW ? 120 : -120);
+                  f.fallVy = Math.max(80, (f.fallVy ?? 0) * 0.45);
+                }
+              }
+
+              // Splash directly into the glass!
+              if (f.y >= Math.max(GLASS.topY + 18, Math.min(GLASS.botY - 36, liquidSurfaceY + 6))) {
+                f.inGlass = true;
+                f.x = Math.max(GLASS.botLeft + 26, Math.min(GLASS.botRight - 26, f.x));
+                f.y = Math.min(GLASS.botY - 26, Math.max(GLASS.topY + 34, liquidSurfaceY + 10));
+                f.fallVx = 0;
+                f.fallVy = 0;
+                contaminatedRef.current = true;
+                sim.shake = 9;
+                soundRef.current?.playDrop(0.25);
+                // Gross murky splash particles
+                for (let k = 0; k < 18; k++) {
+                  sim.splashes.push({
+                    x: f.x + (Math.random() - 0.5) * 28,
+                    y: f.y - 6,
+                    vx: (Math.random() - 0.5) * 190,
+                    vy: -110 - Math.random() * 140,
+                    r: 4 + Math.random() * 5,
+                    life: 0,
+                    maxLife: 0.48 + Math.random() * 0.2,
+                    color: k % 2 === 0 ? '#8FB032' : '#5F751E',
+                  });
+                }
+              }
+            } else {
+              // Bob gently floating inside the contaminated glass liquid
+              const bobTarget = Math.min(GLASS.botY - 28, Math.max(GLASS.topY + 38, liquidSurfaceY + 10));
+              f.y = bobTarget + Math.sin(sim.time * 4.5 + f.wingPhase) * 3.5;
+            }
+            continue;
+          }
+
+          if (screenRef.current !== 'TITLE' && screenRef.current !== 'PLAYING') continue;
+
           f.timer -= dt;
           if (f.state === 'moving') {
             f.wingPhase += dt * 48;
@@ -1259,6 +1369,15 @@ export function CutLemonGame({
         if (sp.life >= sp.maxLife) sim.splashes.splice(i, 1);
       }
 
+      // Advance Try Again modal after the fly splashes into the glass and turns its color
+      if (screenRef.current === 'FLY_FALLING' && contaminatedRef.current) {
+        flyFailTimerRef.current += dt;
+        if (flyFailTimerRef.current >= 0.72) {
+          screenRef.current = 'FAIL';
+          setScreen('FAIL');
+        }
+      }
+
       // Evaluate Win strictly when <= 2% lemon remains and droplets finish pouring (unlimited time & cuts!)
       if (
         screenRef.current === 'PLAYING' &&
@@ -1369,8 +1488,10 @@ export function CutLemonGame({
         // Remaining main lemon polygon
         drawLemonPolygon(sim.staticPoly);
 
-        // Flies buzzing on the lemon!
-        for (const f of sim.flies) drawFly(f, sim.time);
+        // Only non-falling flies sit on the lemon
+        for (const f of sim.flies) {
+          if (!f.falling) drawFly(f, sim.time);
+        }
 
         // Active slice blade flash
         if (sim.cutLineFade) {
@@ -1392,7 +1513,9 @@ export function CutLemonGame({
         ctx.ellipse(378, 1238, 108, 20, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Clear tapered glass BACK layer
+        const contam = glassContaminatedRef.current;
+
+        // Clear tapered glass BACK layer (tints sickly olive-green if a fly falls in!)
         ctx.save();
         ctx.beginPath();
         ctx.moveTo(GLASS.topLeft, GLASS.topY);
@@ -1401,29 +1524,30 @@ export function CutLemonGame({
         ctx.quadraticCurveTo(378, GLASS.botY + 20, GLASS.botLeft, GLASS.botY);
         ctx.closePath();
 
-        // Translucent aqua-white glass interior
+        // Translucent glass interior (clean aqua-white → contaminated murky green-brown)
         const glassBg = ctx.createLinearGradient(GLASS.topLeft, 0, GLASS.topRight, 0);
-        glassBg.addColorStop(0, 'rgba(202, 232, 238, 0.56)');
-        glassBg.addColorStop(0.5, 'rgba(232, 246, 249, 0.36)');
-        glassBg.addColorStop(1, 'rgba(190, 222, 232, 0.56)');
+        glassBg.addColorStop(0, lerpRgba([202, 232, 238, 0.56], [134, 158, 72, 0.72], contam));
+        glassBg.addColorStop(0.5, lerpRgba([232, 246, 249, 0.36], [164, 186, 98, 0.6], contam));
+        glassBg.addColorStop(1, lerpRgba([190, 222, 232, 0.56], [116, 138, 58, 0.74], contam));
         ctx.fillStyle = glassBg;
         ctx.fill();
 
-        // Clip inside glass for golden sloshing lemon juice liquid!
+        // Clip inside glass for golden sloshing lemon juice liquid (turns murky green when fly lands inside!)
         ctx.save();
         ctx.clip();
-        if (fillRef.current > 0.005) {
-          const topY = GLASS.botY - 12 - fillRef.current * (GLASS.botY - GLASS.topY - 26);
+        const visualFill = contam > 0.01 ? Math.max(fillRef.current, 0.16 * contam) : fillRef.current;
+        if (visualFill > 0.005) {
+          const topY = GLASS.botY - 12 - visualFill * (GLASS.botY - GLASS.topY - 26);
           const liquidGrad = ctx.createLinearGradient(0, topY, 0, GLASS.botY + 18);
-          liquidGrad.addColorStop(0, '#FFEB68');
-          liquidGrad.addColorStop(0.45, '#FDD635');
-          liquidGrad.addColorStop(1, '#F0B61B');
+          liquidGrad.addColorStop(0, lerpRgba([255, 235, 104, 1], [157, 179, 71, 1], contam));
+          liquidGrad.addColorStop(0.45, lerpRgba([253, 214, 53, 1], [115, 133, 40, 1], contam));
+          liquidGrad.addColorStop(1, lerpRgba([240, 182, 27, 1], [76, 89, 24, 1], contam));
           ctx.fillStyle = liquidGrad;
           ctx.beginPath();
           ctx.moveTo(GLASS.topLeft - 10, GLASS.botY + 30);
           ctx.lineTo(GLASS.topLeft - 10, topY);
           for (let lx = GLASS.topLeft - 10; lx <= GLASS.topRight + 10; lx += 18) {
-            const wy = topY + Math.sin(lx * 0.045 + sim.wavePhase) * (3 + fillRef.current * 2);
+            const wy = topY + Math.sin(lx * 0.045 + sim.wavePhase) * (3 + visualFill * 2);
             ctx.lineTo(lx, wy);
           }
           ctx.lineTo(GLASS.topRight + 10, GLASS.botY + 30);
@@ -1431,10 +1555,28 @@ export function CutLemonGame({
           ctx.fill();
 
           // Glossy surface rim line on juice
-          ctx.fillStyle = 'rgba(255, 252, 212, 0.72)';
+          ctx.fillStyle = lerpRgba([255, 252, 212, 0.72], [186, 206, 114, 0.65], contam);
           ctx.beginPath();
           ctx.ellipse(378, topY + 2, 92, 6, 0, 0, Math.PI * 2);
           ctx.fill();
+
+          // Murky green fizz bubbles when contaminated by a fly
+          if (contam > 0.25) {
+            ctx.fillStyle = `rgba(202, 224, 116, ${0.55 * contam})`;
+            for (let b = 0; b < 5; b++) {
+              const bx = 328 + b * 24 + Math.sin(sim.time * 2.5 + b) * 6;
+              const by = GLASS.botY - 22 - ((sim.time * 42 + b * 31) % Math.max(24, visualFill * 180));
+              if (by > topY + 8) {
+                ctx.beginPath();
+                ctx.arc(bx, by, 4 + (b % 2) * 2.5, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+        // Submerged flies floating inside the glass
+        for (const f of sim.flies) {
+          if (f.inGlass) drawFly(f, sim.time);
         }
         ctx.restore();
         ctx.restore();
@@ -1442,13 +1584,19 @@ export function CutLemonGame({
         // Draw falling & tumbling physics juice droplets!
         for (const d of sim.drops) drawDroplet(d);
 
+        // Falling flies still tumbling in mid-air before splashing into glass
+        for (const f of sim.flies) {
+          if (f.falling && !f.inGlass) drawFly(f, sim.time);
+        }
+
         // Two diagonal red-and-white candy-striped straws
         drawStraw(LEFT_STRAW, false);
         drawStraw(RIGHT_STRAW, true);
 
         // Clear tapered glass FRONT rim & glossy specular highlights
+        const rimColor = lerpRgba([83, 109, 126, 1], [66, 82, 30, 1], contam);
         ctx.save();
-        ctx.strokeStyle = '#536D7E';
+        ctx.strokeStyle = rimColor;
         ctx.lineWidth = 4.5;
         ctx.beginPath();
         ctx.moveTo(GLASS.topLeft, GLASS.topY);
@@ -1457,15 +1605,15 @@ export function CutLemonGame({
         ctx.lineTo(GLASS.topRight, GLASS.topY);
         ctx.stroke();
 
-        // Thick clear bottom base refraction band
-        ctx.fillStyle = 'rgba(140, 178, 198, 0.36)';
+        // Thick bottom base refraction band
+        ctx.fillStyle = lerpRgba([140, 178, 198, 0.36], [96, 114, 46, 0.48], contam);
         ctx.beginPath();
         ctx.ellipse(378, GLASS.botY - 8, 72, 13, 0, 0, Math.PI * 2);
         ctx.fill();
 
         // Top oval rim
-        ctx.fillStyle = 'rgba(232, 246, 250, 0.25)';
-        ctx.strokeStyle = '#536D7E';
+        ctx.fillStyle = lerpRgba([232, 246, 250, 0.25], [148, 172, 86, 0.36], contam);
+        ctx.strokeStyle = rimColor;
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.ellipse(378, GLASS.topY, 112, 16, 0, 0, Math.PI * 2);
@@ -1810,10 +1958,12 @@ export function CutLemonGame({
               className="mt-1 text-[32px] font-bold leading-tight text-[#4A2A04]"
               style={{ fontFamily: "'Fredoka', system-ui, sans-serif" }}
             >
-              Oops! Hit a fly!
+              {failCause === 'fell' ? 'Fly Fell in Glass!' : 'Oops! Hit a fly!'}
             </h2>
             <p className="mt-2 text-[13.5px] font-medium text-[#6B420E]">
-              Take your time and slice when the flies pause for 0.5 seconds.
+              {failCause === 'fell'
+                ? 'Keep the flies on the lemon piece you keep so none fall into the juice!'
+                : 'Take your time and slice when the flies pause for 0.5 seconds.'}
             </p>
 
             <div className="mt-5 flex flex-col gap-2.5">
@@ -1843,4 +1993,17 @@ export function CutLemonGame({
 
 function lerpNum(a: number, b: number, t: number) {
   return a + (b - a) * t;
+}
+
+function lerpRgba(
+  c1: [number, number, number, number],
+  c2: [number, number, number, number],
+  t: number,
+) {
+  const k = Math.max(0, Math.min(1, t));
+  const r = Math.round(lerpNum(c1[0], c2[0], k));
+  const g = Math.round(lerpNum(c1[1], c2[1], k));
+  const b = Math.round(lerpNum(c1[2], c2[2], k));
+  const a = lerpNum(c1[3], c2[3], k).toFixed(2);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
 }
