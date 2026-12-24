@@ -1,0 +1,6 @@
+{
+  "name": "MINIGO",
+  "description": "MINIGO mobile gaming hub featuring a smooth animated splash screen and a clean games discovery dashboard with working Games and Settings navigation tabs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,309 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-ui: "Outfit", system-ui, -apple-system, sans-serif;
+  --color-lime-pulse: #d6f827;
+  --color-lime-bright: #d8fb21;
+  --color-lime-nav: #caf708;
+  --color-canvas-splash: #f4f3ee;
+  --color-canvas-hub: #f7f8f2;
+  --color-wave-beige: #e6e2d9;
+  --color-track: #e1ddd2;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #f4f3ee;
+    color: #111210;
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  button {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Very subtle repeating cross-dot/grid micro-pattern seen on the second page background */
+.hub-canvas-pattern {
+  background-color: #f7f8f2;
+  background-image:
+    radial-gradient(rgba(180, 184, 170, 0.14) 1px, transparent 1px),
+    linear-gradient(rgba(210, 214, 200, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(210, 214, 200, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 32px 32px;
+  background-position: 0 0, 16px 16px, 16px 16px;
+}
+
+.dark .hub-canvas-pattern {
+  background-color: #0e110c;
+  background-image:
+    radial-gradient(rgba(214, 248, 39, 0.065) 1px, transparent 1px),
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 32px 32px, 32px 32px, 32px 32px;
+  background-position: 0 0, 16px 16px, 16px 16px;
+}
+
+/* Smooth GPU-accelerated circular radial wave reveal for Dark/Light mode */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+  transform: translateZ(0);
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  will-change: clip-path;
+}
+
+/* Freeze competing element transitions ONLY while capturing/running the radial wave snapshot */
+html.vt-active,
+html.vt-active *,
+html.vt-active *::before,
+html.vt-active *::after {
+  transition: none !important;
+}
+
+/* Avoid expensive backdrop-filter re-blur during the ~460ms radial wave animation */
+html.vt-active .minigo-nav-capsule {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(52, 53, 50, 0.96);
+}
+
+html.dark.vt-active .minigo-nav-capsule {
+  background: rgba(24, 28, 21, 0.96);
+}
+
+/* Soft floating motion for splash decorative plus marks */
+@keyframes soft-float-a {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(18deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(22deg);
+  }
+}
+
+@keyframes soft-float-b {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-22deg);
+  }
+  50% {
+    transform: translate3d(0, 5px, 0) rotate(-18deg);
+  }
+}
+
+@keyframes logo-enter {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes tab-view-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-plus-a {
+  animation: soft-float-a 4.8s ease-in-out infinite;
+}
+
+.animate-plus-b {
+  animation: soft-float-b 5.2s ease-in-out infinite;
+}
+
+.animate-logo-enter {
+  animation: logo-enter 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-tab-in {
+  animation: tab-view-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes loading-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes loading-dot {
+  0%, 80%, 100% {
+    opacity: 0.2;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes loading-text-pulse {
+  0%, 100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.loading-bar-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.loading-bar-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.6) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: loading-shimmer 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-loading-text {
+  animation: loading-text-pulse 1.5s ease-in-out infinite;
+}
+
+.animate-loading-dot-1 {
+  animation: loading-dot 1.2s ease-in-out infinite 0s;
+}
+
+.animate-loading-dot-2 {
+  animation: loading-dot 1.2s ease-in-out infinite 0.18s;
+}
+
+.animate-loading-dot-3 {
+  animation: loading-dot 1.2s ease-in-out infinite 0.36s;
+}
+
+@keyframes star-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+.animate-star-twinkle-a {
+  animation: star-twinkle 2.2s ease-in-out infinite;
+}
+
+.animate-star-twinkle-b {
+  animation: star-twinkle 2.7s ease-in-out infinite 0.6s;
+}
+
+/* Soft card elevation matching the reference screenshot */
+.minigo-card {
+  background: #ffffff;
+  border: 1px solid rgba(220, 222, 212, 0.72);
+  box-shadow: 0 3px 10px rgba(24, 28, 16, 0.045), 0 1px 2px rgba(24, 28, 16, 0.03);
+}
+
+.dark .minigo-card {
+  background: #171b14;
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.minigo-featured-card {
+  background: #ffffff;
+  border: 1px solid rgba(220, 222, 212, 0.75);
+  box-shadow: 0 6px 20px rgba(24, 28, 16, 0.055), 0 1px 3px rgba(24, 28, 16, 0.03);
+}
+
+.dark .minigo-featured-card {
+  background: #171b14;
+  border: 1px solid rgba(214, 248, 39, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.03);
+}
+
+/* Dark translucent floating capsule nav matching the reference screenshot */
+.minigo-nav-capsule {
+  background: rgba(58, 59, 56, 0.90);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 14px 30px rgba(15, 18, 10, 0.28),
+    0 4px 10px rgba(15, 18, 10, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.dark .minigo-nav-capsule {
+  background: rgba(24, 28, 21, 0.88);
+  border: 1px solid rgba(214, 248, 39, 0.16);
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.52),
+    0 4px 12px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.minigo-nav-pill-active {
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.dark .minigo-nav-pill-active {
+  background: rgba(214, 248, 39, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(214, 248, 39, 0.18),
+    0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-plus-a,
+  .animate-plus-b,
+  .animate-logo-enter,
+  .animate-tab-in,
+  .animate-loading-text,
+  .animate-loading-dot-1,
+  .animate-loading-dot-2,
+  .animate-loading-dot-3,
+  .animate-star-twinkle-a,
+  .animate-star-twinkle-b,
+  .loading-bar-shimmer::after {
+    animation: none !important;
+  }
+}
