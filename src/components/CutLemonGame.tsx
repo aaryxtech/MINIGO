@@ -81,8 +81,9 @@ const GLASS = {
   botRight: 456,
 };
 
-const LEVEL_BEST_KEY = 'cut_the_lemon_best_level_v1';
 const REMAINING_FOR_FULL = 0.053; // Glass cannot reach 100% until <= 5.3% of fruit remains
+const FLY_COUNT = 2;
+const FLY_SPEED = 98;
 
 // === Geometry helpers (Sutherland-Hodgman polygon slicing) ===
 function makeCirclePolygon(cx: number, cy: number, r: number, segs = 64): Vec2[] {
@@ -375,21 +376,6 @@ function CutLemonLogo({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function getLevelConfig(level: number) {
-  return {
-    flies: Math.min(4, 2 + Math.floor((level - 1) / 2)),
-    flySpeed: 98 + Math.min(90, (level - 1) * 18),
-  };
-}
-
-function loadBestLevel(): number {
-  try {
-    return Math.max(1, parseInt(localStorage.getItem(LEVEL_BEST_KEY) || '1', 10) || 1);
-  } catch {
-    return 1;
-  }
-}
-
 export function CutLemonGame({
   onExit,
   initialSoundEnabled = true,
@@ -402,8 +388,6 @@ export function CutLemonGame({
   }
 
   const [screen, setScreen] = useState<ScreenMode>('TITLE');
-  const [level, setLevel] = useState(1);
-  const [bestLevel, setBestLevel] = useState(loadBestLevel);
   const [cutsMade, setCutsMade] = useState(0);
   const [juicePct, setJuicePct] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(initialSoundEnabled);
@@ -411,8 +395,6 @@ export function CutLemonGame({
   const [failCause, setFailCause] = useState<'hit' | 'fell'>('hit');
 
   const screenRef = useRef<ScreenMode>('TITLE');
-  const levelRef = useRef(1);
-  const bestLevelRef = useRef(bestLevel);
   const cutsMadeRef = useRef(0);
   const fillRef = useRef(0);
   const targetFillRef = useRef(0);
@@ -454,10 +436,6 @@ export function CutLemonGame({
   useEffect(() => {
     screenRef.current = screen;
   }, [screen]);
-
-  useEffect(() => {
-    bestLevelRef.current = bestLevel;
-  }, [bestLevel]);
 
   useEffect(() => {
     if (soundRef.current) soundRef.current.enabled = soundEnabled;
@@ -567,20 +545,19 @@ export function CutLemonGame({
     return c;
   }, []);
 
-  const spawnFliesForLevel = useCallback((lvl: number) => {
-    const cfg = getLevelConfig(lvl);
+  const spawnFlies = useCallback(() => {
     const flies: Fly[] = [];
-    // Positions modeled after the exact screenshot on Level 1 (upper-left & lower-right)
-    const presetAngles = [-2.28, 0.68, 2.3, -0.75];
-    for (let i = 0; i < cfg.flies; i++) {
+    // Positions modeled after the exact screenshot (upper-left & lower-right)
+    const presetAngles = [-2.28, 0.68];
+    for (let i = 0; i < FLY_COUNT; i++) {
       const ang = presetAngles[i % presetAngles.length] + (Math.random() - 0.5) * 0.35;
       const dist = 78 + (i % 2) * 28;
       const moveAng = Math.random() * Math.PI * 2;
       flies.push({
         x: LEMON_CX + Math.cos(ang) * dist,
         y: LEMON_CY + Math.sin(ang) * dist,
-        vx: Math.cos(moveAng) * cfg.flySpeed,
-        vy: Math.sin(moveAng) * cfg.flySpeed,
+        vx: Math.cos(moveAng) * FLY_SPEED,
+        vy: Math.sin(moveAng) * FLY_SPEED,
         angle: moveAng,
         r: 20,
         state: 'moving',
@@ -592,52 +569,47 @@ export function CutLemonGame({
     return flies;
   }, []);
 
-  const startLevel = useCallback(
-    (lvl: number) => {
-      levelRef.current = lvl;
-      setLevel(lvl);
-      cutsMadeRef.current = 0;
-      setCutsMade(0);
-      fillRef.current = 0;
-      targetFillRef.current = 0;
-      collectedJuiceRef.current = 0;
-      remainingRatioRef.current = 1;
-      lemonClearedRef.current = false;
-      contaminatedRef.current = false;
-      glassContaminatedRef.current = 0;
-      flyFailTimerRef.current = 0;
-      setJuicePct(0);
-      setStarsEarned(0);
-      setFailCause('hit');
+  const startGame = useCallback(() => {
+    cutsMadeRef.current = 0;
+    setCutsMade(0);
+    fillRef.current = 0;
+    targetFillRef.current = 0;
+    collectedJuiceRef.current = 0;
+    remainingRatioRef.current = 1;
+    lemonClearedRef.current = false;
+    contaminatedRef.current = false;
+    glassContaminatedRef.current = 0;
+    flyFailTimerRef.current = 0;
+    setJuicePct(0);
+    setStarsEarned(0);
+    setFailCause('hit');
 
-      const sim = simRef.current;
-      sim.staticPoly = makeCirclePolygon(LEMON_CX, LEMON_CY, LEMON_R, 64);
-      sim.initialArea = polygonArea(sim.staticPoly);
-      sim.dissolves = [];
-      sim.drops = [];
-      sim.splashes = [];
-      sim.dripQueue = [];
-      sim.dragging = false;
-      sim.dragStart = null;
-      sim.dragEnd = null;
-      sim.cutFlash = 0;
-      sim.cutLineFade = null;
-      sim.settleTimer = 0;
-      sim.evaluated = false;
-      sim.shake = 0;
-      sim.flies = spawnFliesForLevel(lvl);
+    const sim = simRef.current;
+    sim.staticPoly = makeCirclePolygon(LEMON_CX, LEMON_CY, LEMON_R, 64);
+    sim.initialArea = polygonArea(sim.staticPoly);
+    sim.dissolves = [];
+    sim.drops = [];
+    sim.splashes = [];
+    sim.dripQueue = [];
+    sim.dragging = false;
+    sim.dragStart = null;
+    sim.dragEnd = null;
+    sim.cutFlash = 0;
+    sim.cutLineFade = null;
+    sim.settleTimer = 0;
+    sim.evaluated = false;
+    sim.shake = 0;
+    sim.flies = spawnFlies();
 
-      screenRef.current = 'PLAYING';
-      setScreen('PLAYING');
-    },
-    [spawnFliesForLevel],
-  );
+    screenRef.current = 'PLAYING';
+    setScreen('PLAYING');
+  }, [spawnFlies]);
 
   // Initialize title ambient flies once
   useEffect(() => {
-    simRef.current.flies = spawnFliesForLevel(1);
+    simRef.current.flies = spawnFlies();
     ensureLemonTexture();
-  }, [ensureLemonTexture, spawnFliesForLevel]);
+  }, [ensureLemonTexture, spawnFlies]);
 
   const toVirtual = (clientX: number, clientY: number): Vec2 => {
     const sim = simRef.current;
@@ -1084,7 +1056,6 @@ export function CutLemonGame({
       }
 
       // === 1. Update Flies (move 1-2s → pause 0.5s; plus falling-into-glass physics on fail!) ===
-      const cfg = getLevelConfig(levelRef.current);
       if (screenRef.current === 'TITLE' || screenRef.current === 'PLAYING' || screenRef.current === 'FLY_FALLING' || screenRef.current === 'FAIL') {
         const polyCentroid = sim.staticPoly.length >= 3 ? polygonCentroid(sim.staticPoly) : { x: LEMON_CX, y: LEMON_CY };
         const liquidSurfaceY = GLASS.botY - 12 - fillRef.current * (GLASS.botY - GLASS.topY - 26);
@@ -1159,7 +1130,7 @@ export function CutLemonGame({
             // Gentle buzzing curve jitter
             const jitter = (Math.random() - 0.5) * 3.8 * dt;
             const curA = Math.atan2(f.vy, f.vx) + jitter;
-            const spd = cfg.flySpeed;
+            const spd = FLY_SPEED;
             f.vx = Math.cos(curA) * spd;
             f.vy = Math.sin(curA) * spd;
 
@@ -1191,8 +1162,8 @@ export function CutLemonGame({
               f.state = 'moving';
               f.timer = 1.0 + Math.random() * 1.0; // Move continuously 1–2 seconds
               const newA = Math.random() * Math.PI * 2;
-              f.vx = Math.cos(newA) * cfg.flySpeed;
-              f.vy = Math.sin(newA) * cfg.flySpeed;
+              f.vx = Math.cos(newA) * FLY_SPEED;
+              f.vy = Math.sin(newA) * FLY_SPEED;
             }
           }
         }
@@ -1396,16 +1367,6 @@ export function CutLemonGame({
           setJuicePct(100);
           const stars = cutsMadeRef.current <= 6 ? 3 : cutsMadeRef.current <= 10 ? 2 : 1;
           setStarsEarned(stars);
-          if (levelRef.current + 1 > bestLevelRef.current) {
-            const nextBest = levelRef.current + 1;
-            bestLevelRef.current = nextBest;
-            setBestLevel(nextBest);
-            try {
-              localStorage.setItem(LEVEL_BEST_KEY, String(nextBest));
-            } catch {
-              // Ignore
-            }
-          }
           soundRef.current?.playWin();
           screenRef.current = 'WIN';
           setScreen('WIN');
@@ -1788,20 +1749,16 @@ export function CutLemonGame({
           <div className="flex-1" />
 
           {/* Bottom PLAY CTA */}
-          <div className="flex flex-col items-center gap-3.5">
+          <div className="flex flex-col items-center">
             <button
               type="button"
-              onClick={() => startLevel(1)}
+              onClick={startGame}
               className="flex h-[62px] min-w-[216px] cursor-pointer items-center justify-center gap-3 rounded-full border-[4px] border-[#5E3709] bg-gradient-to-b from-[#FFE84D] to-[#F7BD22] px-10 text-[24px] font-bold tracking-wide text-[#422503] shadow-[0_7px_0_#7D4B0C,0_14px_26px_rgba(92,54,8,0.28)] transition-transform duration-150 hover:scale-[1.03] active:translate-y-[3px] active:shadow-[0_4px_0_#7D4B0C]"
               style={{ fontFamily: "'Fredoka', system-ui, sans-serif" }}
             >
               <Play className="h-6 w-6 fill-[#422503] text-[#422503]" />
               Play
             </button>
-
-            <div className="rounded-full border-2 border-[#8A5A22]/35 bg-[#FFF9E4]/90 px-4 py-1 text-[13px] font-semibold text-[#663E10] shadow-xs">
-              Level {level} · Best Level {bestLevel} · Avoid the flies!
-            </div>
           </div>
         </div>
       )}
@@ -1832,8 +1789,8 @@ export function CutLemonGame({
             <div className="pointer-events-auto flex w-[72px] shrink-0 items-center justify-end gap-1.5 sm:w-[84px]">
               <button
                 type="button"
-                onClick={() => startLevel(level)}
-                aria-label="Restart level"
+                onClick={startGame}
+                aria-label="Restart game"
                 className="flex h-8 w-8 sm:h-9 sm:w-9 cursor-pointer items-center justify-center rounded-full border-2 border-[#7A4E1A]/45 bg-[#FFFDF5]/92 text-[#5E3A10] shadow-sm transition-transform active:scale-90"
               >
                 <RotateCcw className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.5} />
@@ -1895,7 +1852,7 @@ export function CutLemonGame({
         >
           <div className="w-full max-w-[310px] rounded-[28px] border-[4px] border-[#663B04] bg-[#FFF8E2] p-6 text-center shadow-[0_14px_38px_rgba(68,40,6,0.35)]">
             <p className="text-[12px] font-bold tracking-[0.14em] text-[#B86A0A] uppercase">
-              Level {level} Complete
+              You Won!
             </p>
             <h2
               className="mt-1 text-[34px] font-bold leading-none text-[#4A2A04]"
@@ -1925,19 +1882,19 @@ export function CutLemonGame({
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => startLevel(level + 1)}
+                onClick={startGame}
                 className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full border-[3px] border-[#5E3709] bg-gradient-to-b from-[#FFE84D] to-[#F7BD22] text-[17px] font-bold text-[#422503] shadow-[0_4px_0_#7D4B0C] transition-transform active:translate-y-[2px]"
                 style={{ fontFamily: "'Fredoka', system-ui, sans-serif" }}
               >
-                Next Level
+                <RotateCcw className="h-4 w-4" />
+                Play Again
               </button>
               <button
                 type="button"
-                onClick={() => startLevel(level)}
-                className="flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[#EFE4C3] text-[14px] font-bold text-[#5E3A10] hover:bg-[#E7D8B0]"
+                onClick={onExit}
+                className="flex h-10 cursor-pointer items-center justify-center text-[13.5px] font-semibold text-[#7A5322] hover:text-[#4A2A04]"
               >
-                <RotateCcw className="h-4 w-4" />
-                Replay
+                Back to MINIGO
               </button>
             </div>
           </div>
@@ -1969,7 +1926,7 @@ export function CutLemonGame({
             <div className="mt-5 flex flex-col gap-2.5">
               <button
                 type="button"
-                onClick={() => startLevel(level)}
+                onClick={startGame}
                 className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full border-[3px] border-[#5E3709] bg-gradient-to-b from-[#FFE84D] to-[#F7BD22] text-[17px] font-bold text-[#422503] shadow-[0_4px_0_#7D4B0C] transition-transform active:translate-y-[2px]"
                 style={{ fontFamily: "'Fredoka', system-ui, sans-serif" }}
               >
